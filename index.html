@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbf1f4">
+<title>Нэг өдрийг надтай хамт өнгөрүүлэх үү?</title>
+<style>
+:root{--bg:#fbf1f4;--card:#fffafd;--ink:#432936;--muted:#806575;--rose:#d96287;--soft:#fbe5ed;--line:#efd2dd}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:22px;display:grid;place-items:center;background:linear-gradient(135deg,#F8F4EC,#EDE3D5);color:#40372F;font-family:Georgia,"Times New Roman",serif;overflow-x:hidden}
+.card{position:relative;width:min(100%,440px);padding:32px 24px;border:1px solid var(--line);border-radius:28px;background:var(--card);box-shadow:0 18px 55px #7a3b5518;display:flex;flex-direction:column;align-items:center;gap:17px;text-align:center}
+.emoji{font-size:54px;line-height:1}h1{font-size:26px;line-height:1.3;margin:0}p{margin:0;color:var(--muted);font-size:16px;line-height:1.6;max-width:34ch}
+.opts{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;width:100%}.opts.col{flex-direction:column}
+button{font:inherit;font-size:16px;padding:12px 18px;border:1.5px solid var(--line);border-radius:999px;background:var(--soft);color:var(--ink);cursor:pointer;transition:transform .16s ease,background-color .15s ease}
+button:hover{transform:translateY(-2px)}button:focus-visible{outline:3px solid var(--rose);outline-offset:3px}
+button.main{background:var(--rose);border-color:var(--rose);color:white;font-weight:bold;padding:14px 25px}
+button.ghost{background:transparent;color:var(--muted);position:relative;z-index:2}
+button.dodge{transition:transform .12s cubic-bezier(.22,1,.36,1)}
+.opts.col button{width:100%;border-radius:16px}
+button.sel{background:var(--rose);color:white;border-color:var(--rose)}
+button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.day small{display:block;font-size:12px;color:var(--muted);margin-top:4px}
+.dots{display:flex;gap:7px}.dots i{width:8px;height:8px;border-radius:50%;background:var(--line)}.dots i.on{background:var(--rose)}
+.sum{width:100%;display:grid;gap:9px;text-align:left}.sum div{border:1px solid var(--line);border-radius:15px;padding:11px 14px;font-size:17px;overflow-wrap:anywhere}.sum small{display:block;color:var(--muted);font-size:12px;margin-bottom:3px}
+.status{font-size:13px;color:var(--muted)}
+.fade{animation:appear .3s ease both}@keyframes appear{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.fade{animation:none}button{transition:none}}
+</style>
+</head>
+<body>
+<main class="card" id="card" aria-live="polite"></main>
+<script>
+// ЭНДЭЭС НЭР, УРИЛГА, ӨДӨР, ГАЗАР, ЦАГ БОЛОН АВТОМАТААР ИЛГЭЭХ ХОЛБООСЫГ ӨӨРЧИЛНӨ
+const CONFIG = {
+  name: "Заяаны Жэймс",
+  intro: "Чамтай нэг өдрийг хөгжилтэй өнгөрөөмөөр байна. Надтай болзох уу?",
+  places: ["Ууланд авирах ⛰️","Артканвас 🎨","Боулинг 🎳","Jump trampoline 🤸","Кофе шоп ☕","Хүрээлэнгээр алхах 🌳"],
+  times: ["09:00","10:30","12:00","13:30","15:00","16:30"],
+  dates: ["2027-01-16","2027-01-17","2027-01-18","2027-01-19","2027-01-20"],
+  minPick: 1,
+  // Жишээ: "https://formspree.io/f/your_form_id" (хоосон байвал автоматаар илгээхгүй)
+  webhookUrl: "",
+  // Дарагдах үед ээлжлэн гарах хөгжилтэй / гомдоллосон хариунууд (хязгааргүй давтагдана)
+  teaseMessages: [
+    { emoji: "🥺", title: "Нээрээ гэж үү?", sub: "Тэгж хэлэхээр чинь сэтгэл гонсойчихлоо шүү..." },
+    { emoji: "🥲", title: "Гомдоож байна шүү", sub: "Ганц өдөр л хамт байя л даа, айн?" },
+    { emoji: "🙈", title: "Буруу товч дарчихлаа байх аа", sub: "Ягаан товчийг нь дахиад нэг хараад үз дээ." },
+    { emoji: " dramatics ", title: "Драм эхэллээ шүү 🎭", sub: "Өнөөдөр ч уйтгартай өдөр болох нь дээ..." },
+    { emoji: "🫠", title: "Хайлчихлаа...", sub: "Татгалзах эрх чинь түр хугацаанд завсарласан байгаа шүү." }
+  ],
+  teaseButtons: [
+    "За за, зүгээр л тоглосон юм 😊",
+    "Үнэхээр гомдсон уу? 😅",
+    "За яах вэ, дахиад бодъё",
+    "Одоо ч бас бодсоор л байна..."
+  ]
+};
+
+const weekdays=["Ням","Даваа","Мягмар","Лхагва","Пүрэв","Баасан","Бямба"];
+const state={day:null,places:[],time:null,teaseIndex:0,dodgeX:0,dodgeY:0};
+const card=document.getElementById("card");
+const isPointerDevice = () => window.matchMedia && window.matchMedia("(pointer: fine)").matches;
+
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function button(label,cls,fn){const b=el("button",cls,label);b.type="button";b.addEventListener("click",fn);return b}
+function dots(step){const d=el("div","dots");for(let i=0;i<3;i++)d.appendChild(el("i",i<=step?"on":""));return d}
+function screen(emoji,title,sub,step){
+  state.dodgeX=0;state.dodgeY=0;
+  card.replaceChildren();card.classList.remove("fade");void card.offsetWidth;card.classList.add("fade");
+  card.append(el("div","emoji",emoji.trim()),el("h1","",title));if(sub)card.append(el("p","",sub));if(step!==undefined)card.append(dots(step));
+}
+
+// Компьютер дээр курсор ойртоход бултаж зугтах логик
+function makeDodgingButton(btn){
+  btn.classList.add("dodge");
+  const moveAway = (clientX, clientY) => {
+    if (!isPointerDevice()) return;
+    const rect = btn.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = cx - clientX;
+    let dy = cy - clientY;
+    const dist = Math.hypot(dx, dy) || 1;
+    if (dist > 110) return;
+
+    dx = (dx / dist) * 95;
+    dy = (dy / dist) * 55;
+
+    state.dodgeX += dx;
+    state.dodgeY += dy;
+
+    // Дэлгэцээс хэт хол зугтаахгүйгээр хязгаарлана
+    const maxX = Math.min(140, window.innerWidth * 0.25);
+    const maxY = 120;
+    if (Math.abs(state.dodgeX) > maxX) state.dodgeX = -state.dodgeX * 0.45;
+    if (Math.abs(state.dodgeY) > maxY) state.dodgeY = -state.dodgeY * 0.45;
+
+    btn.style.transform = `translate(${state.dodgeX}px, ${state.dodgeY}px)`;
+  };
+
+  card.addEventListener("mousemove", (e) => moveAway(e.clientX, e.clientY));
+  btn.addEventListener("mouseenter", (e) => moveAway(e.clientX, e.clientY));
+}
+
+function showTeaseLoop(){
+  const item = CONFIG.teaseMessages[state.teaseIndex % CONFIG.teaseMessages.length];
+  const btnLabel = CONFIG.teaseButtons[state.teaseIndex % CONFIG.teaseButtons.length];
+  state.teaseIndex += 1;
+
+  screen(item.emoji, item.title, item.sub);
+  const o = el("div", "opts col");
+  o.append(button("За болзъё доо 💗", "main", pickDay));
+  const again = button(btnLabel, "ghost", showTeaseLoop);
+  o.append(again);
+  card.append(o);
+  makeDodgingButton(again);
+}
+
+function start(){
+  screen("🌷",CONFIG.name+",",CONFIG.intro);
+  const o=el("div","opts");
+  o.append(button("Тийм ээ, болзъё 💗","main",pickDay));
+  const noBtn = button("Одоо шийдэхгүй","ghost",showTeaseLoop);
+  o.append(noBtn);
+  card.append(o);
+  makeDodgingButton(noBtn);
+}
+
+function pickDay(){
+  screen("📅","Аль өдөр чамд тохиромжтой вэ?","Өөрт тохирох өдрөө сонгоорой.",0);
+  const o=el("div","opts");
+  CONFIG.dates.forEach(value=>{
+    const d=new Date(value+"T12:00:00");
+    const b=button("","day",()=>{state.day=weekdays[d.getDay()]+" гараг, "+(d.getMonth()+1)+" сарын "+d.getDate();pickPlace()});
+    b.append(document.createTextNode(weekdays[d.getDay()]));b.append(el("small","",(d.getMonth()+1)+"/"+d.getDate()));o.append(b);
+  });
+  card.append(o);
+}
+
+function pickPlace(){
+  screen("🎈","Юу хийх вэ?","Дуртай зүйлсээсээ нэг буюу хэд хэдийг сонгоорой.",1);
+  const o=el("div","opts col"),chosen=[];
+  const next=button("Үргэлжлүүлэх","main",()=>{state.places=chosen.slice();pickTime()});next.disabled=true;
+  CONFIG.places.forEach(place=>{
+    const b=button(place,"",()=>{const i=chosen.indexOf(place);if(i>=0){chosen.splice(i,1);b.classList.remove("sel")}else{chosen.push(place);b.classList.add("sel")}next.disabled=chosen.length<CONFIG.minPick});
+    o.append(b);
+  });
+  card.append(o,next);
+}
+
+function pickTime(){
+  screen("🕰️","Хэдэн цагт тохирох вэ?","Өөрт тохирох цагаа сонгоорой.",2);
+  const o=el("div","opts");CONFIG.times.forEach(t=>o.append(button(t,"",()=>{state.time=t;finish()})));card.append(o);
+}
+
+async function autoSendResponse(payload){
+  if (!CONFIG.webhookUrl) return null;
+  try {
+    const res = await fetch(CONFIG.webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    return res.ok;
+  } catch (err) {
+    return false;
+  }
+}
+
+async function finish(){
+  screen("🥰","Тэгвэл товоо санал болголоо!","Энэ бол хамтдаа тохиролцох санал шүү.");
+  const s=el("div","sum");
+  [["Өдөр",state.day],["Хийх зүйлс",state.places.join(", ")],["Цаг",state.time]].forEach(([label,value])=>{const d=el("div");d.append(el("small","",label),document.createTextNode(value));s.append(d)});
+  card.append(s);
+
+  const message="Болзооны санал 💗 "+state.day+", "+state.time+", "+state.places.join(", ");
+  const statusEl = el("div", "status", CONFIG.webhookUrl ? "Хариуг автоматаар илгээж байна..." : "");
+  card.append(statusEl);
+
+  if (CONFIG.webhookUrl) {
+    const ok = await autoSendResponse({
+      to_name: CONFIG.name,
+      day: state.day,
+      places: state.places.join(", "),
+      time: state.time,
+      summary: message,
+      submitted_at: new Date().toISOString()
+    });
+    statusEl.textContent = ok ? "Хариу автоматаар илгээгдлээ ✓" : "Автомат илгээлт амжилтгүй боллоо, доорх товчоор хуулж явуулаарай.";
+  }
+
+  const o=el("div","opts");
+  const copy=button("Хариуг хуулах","main",async()=>{try{await navigator.clipboard.writeText(message);copy.textContent="Хуулагдлаа ✓"}catch(e){copy.textContent="Хуулах боломжгүй байна";}});
+  o.append(copy);
+  if(navigator.share)o.append(button("Илгээх 💌","main",()=>navigator.share({text:message}).catch(()=>{})));
+  card.append(o,el("p","","Хариугаа өөрийн хүссэнээр над руу илгээгээрэй 🙂"));
+}
+start();
+</script>
+</body>
+</html>
